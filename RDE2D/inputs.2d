@@ -1,0 +1,85 @@
+# 2D unrolled hydrogen-air RDE after Peng & Deiterding (2025), Sec. 4-5.1
+# Units: CGS (cm, g, s, dyn/cm^2). 1 bar = 1e6 dyn/cm^2.
+#
+# Paper's chosen setting: 3 levels (dx_min 0.05 mm) with refinement Criterion 2
+# (density 0.1 kg/m^3, pressure 50 kPa, thermicity 0.1 1/us).
+# Run with MPI, e.g.:  mpirun -np 8 ./PeleC2d.gnu.MPI.ex inputs.2d
+
+# ---------------- time ----------------
+stop_time = 1.0e-3          # 1 ms (paper: two-wave mode by ~0.8 ms)
+max_step  = 100000000
+
+# ---------------- domain: 280 mm x 100 mm, x periodic ----------------
+geometry.is_periodic = 1 0
+geometry.coord_sys   = 0
+geometry.prob_lo     = 0.0  0.0
+geometry.prob_hi     = 28.0 10.0
+amr.n_cell           = 1400 500       # 0.2 mm base mesh (paper level 1)
+
+# x: periodic (Interior); y-lo: injectors; y-hi: outflow  (both via bcnormal)
+pelec.lo_bc = "Interior" "Hard"
+pelec.hi_bc = "Interior" "Hard"
+
+# ---------------- physics ----------------
+pelec.do_hydro = 1
+pelec.do_react = 1
+pelec.diffuse_temp = 1        # Navier-Stokes, as in the paper
+pelec.diffuse_enth = 1
+pelec.diffuse_spec = 1
+pelec.diffuse_vel  = 1
+pelec.chem_integrator = "ReactorCvode"
+cvode.solve_type = "dense_direct"   # CPU; on GPU use "GMRES"
+pelec.do_mol = 1                     # method of lines (default Godunov crashed at the injector slots)
+pelec.ppm_type = 0                   # PLM (robust for detonations)
+pelec.use_flattening = 1
+
+# ---------------- time step ----------------
+pelec.cfl         = 0.3
+pelec.init_shrink = 0.01
+pelec.change_max  = 1.1
+pelec.dt_cutoff   = 1.0e-20
+
+# ---------------- refinement (paper Sec. 5.1.1) ----------------
+amr.max_level       = 2              # paper: 3 levels -> dx_min = 0.05 mm
+amr.ref_ratio       = 2 2 2 2
+amr.regrid_int      = 1 1 1 1        # paper: regrid every step
+amr.blocking_factor = 4       # 1400 x 500 must be divisible
+amr.max_grid_size   = 64             # GPU: 256
+amr.n_error_buf     = 2 2 2 2
+amr.grid_eff        = 0.7
+tagging.dengrad   = 1.0e-4           # 0.1 kg/m^3
+tagging.pressgrad = 5.0e5            # 50 kPa
+prob.thermicity_grad = 1.0e5         # thermicity 0.1 1/us (paper Criterion 2, custom in prob.H)
+
+# ---------------- output ----------------
+pelec.v = 1
+amr.v   = 1
+pelec.sum_interval = -1
+amr.checkpoint_files_output = 1
+amr.check_file = chk
+amr.check_per  = 1.0e-4
+amr.plot_files_output = 1
+amr.plot_file = plt
+amr.plot_per  = 2.0e-5
+amr.plot_vars = density Temp
+amr.derive_plot_vars = pressure x_velocity y_velocity magvort
+pelec.plot_massfrac = 1
+
+# ---------------- problem (paper Sec. 4.1-4.3) ----------------
+prob.p_amb        = 1.0e6     # 0.1 MPa
+prob.T_amb        = 300.0
+prob.p0_inj       = 4.0e6     # 0.4 MPa stagnation (paper baseline; 1 MPa case: 1.0e7)
+prob.T0_inj       = 300.0
+prob.slot_width   = 0.2       # 2 mm
+prob.slot_period  = 0.4       # 2 mm slot + 2 mm wall -> 70 slots, area ratio 0.5
+prob.t_inj_start  = 2.0e-6    # injectors open after 2 us
+prob.layer_height = 1.0       # 10 mm fresh layer
+prob.ign_xlo = 26.0           # 10 mm ignition patch
+prob.ign_xhi = 27.0
+prob.n2_xlo  = 27.0           # 10 mm N2 patch
+prob.n2_xhi  = 28.0
+prob.patch_height = 1.0
+prob.p_ign = 3.0e7            # 30 bar hot patch (paper: 1D ZND profile)
+prob.T_ign = 3000.0
+prob.probe_x = 0.5 7.5 14.5 21.5
+prob.probe_y = 0.05
